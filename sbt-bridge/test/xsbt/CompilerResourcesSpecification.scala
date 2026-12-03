@@ -36,7 +36,11 @@ class CompilerResourcesSpecification:
     def isStable(entry: VirtualFile): Boolean = entry.id.endsWith(".jar")
     def resolve(path: String): VirtualFile | Null = classpath.find(_.id == Path.of(path).toAbsolutePath.toString).orNull
 
-  private def compile(dir: Path, name: String, source: String, classpath: Seq[Path], resources: CompilerResources | Null): Path =
+  private class InMemoryFile(id: String, content: Array[Byte]) extends xsbti.BasicVirtualFileRef(id), VirtualFile:
+    def contentHash(): Long = java.util.Arrays.hashCode(content).toLong
+    def input(): java.io.InputStream = new java.io.ByteArrayInputStream(content)
+
+  private def compile(dir: Path, name: String, source: String, classpath: Seq[Path], resources: CompilerResources | Null, callback: TestCallback = new TestCallback): Path =
     val src = Files.write(dir.resolve(s"$name.scala"), source.getBytes)
     val out = Files.createDirectories(dir.resolve(s"out-$name"))
     val output = new SingleOutput:
@@ -47,9 +51,9 @@ class CompilerResourcesSpecification:
     val sources = Array[VirtualFile](new TestVirtualFile(src))
     val options = Array("-classpath", cp, "-usejavacp", "-d", out.toString)
     if resources == null then
-      bridge.run(sources, new TestDependencyChanges, options, output, new TestCallback, reporter, new TestCompileProgress, new TestLogger)
+      bridge.run(sources, new TestDependencyChanges, options, output, callback, reporter, new TestCompileProgress, new TestLogger)
     else
-      bridge.run(sources, new TestDependencyChanges, options, output, new TestCallback, reporter, new TestCompileProgress, new TestLogger, resources)
+      bridge.run(sources, new TestDependencyChanges, options, output, callback, reporter, new TestCompileProgress, new TestLogger, resources)
     assertFalse(reporter.problems().mkString("\n"), reporter.hasErrors())
     out
 
@@ -78,3 +82,20 @@ class CompilerResourcesSpecification:
       assertEquals("every lease is given back when its compiler is done", 0, resources.openLeases)
       assertEquals("each resource is created once", resources.created.toList.distinct.size, resources.created.size)
     finally Directory(dir).deleteRecursively()
+
+  @Test def theCompilerReadsAJarThatZincHoldsInMemory(): Unit =
+    val dir = Files.createTempDirectory("CompilerResourcesSpecification")
+    try
+      val onDisk = jar(compile(dir, "Lib", "package lib\nobject Lib { def answer: Int = 42 }", Nil, null), dir.resolve("lib.jar"))
+      val path = dir.resolve("not-on-disk.jar")
+      val resources = new Resources(Seq(new InMemoryFile(path.toString, Files.readAllBytes(onDisk))))
+      val callback = new TestCallback
+
+      compile(dir, "A", "object A { val x: Int = lib.Lib.answer }", Seq(path), resources, callback)
+
+      assertFalse(Files.exists(path))
+      assertEquals(0, resources.openLeases)
+      assertTrue("the dependency is attributed to the JAR, by the path Zinc knows it by",
+        callback.binaryDependencies.exists((binary, onClass, _, _, _) => binary == path && onClass == "lib.Lib$"))
+    finally Directory(dir).deleteRecursively()
+
