@@ -83,6 +83,15 @@ public class CompilerBridgeDriver extends Driver {
 
   synchronized public void run(
       VirtualFile[] sources, AnalysisCallback callback, Logger log, Reporter delegate, CompileProgress progress) {
+    run(sources, callback, log, delegate, progress, null, null);
+  }
+
+  /** @param cacheManager Where the compiler leases its reusable resources, or null for its own default.
+   *  @param fileProvider Where the compiler finds its files, or null for the disk.
+   */
+  synchronized public void run(
+      VirtualFile[] sources, AnalysisCallback callback, Logger log, Reporter delegate, CompileProgress progress,
+      dotty.tools.dotc.interfaces.CacheManager cacheManager, dotty.tools.dotc.interfaces.FileProvider fileProvider) {
     VirtualFile[] sortedSources = new VirtualFile[sources.length];
     System.arraycopy(sources, 0, sortedSources, 0, sources.length);
     Arrays.sort(sortedSources, (x0, x1) -> x0.id().compareTo(x1.id()));
@@ -121,11 +130,13 @@ public class CompilerBridgeDriver extends Driver {
     try {
       log.debug(this::infoOnCachedCompiler);
 
-      Contexts.Context initialCtx = baseCtx
+      Contexts.FreshContext initialCtx = baseCtx
         .fresh()
         .setReporter(reporter)
         .setIncCallback(incCallback)
         .setProgressCallback(progressCallback);
+      if (cacheManager != null) initialCtx.setCacheManager(cacheManager);
+      if (fileProvider != null) initialCtx.setFileProvider(fileProvider);
 
       Contexts.Context context = setup(args, initialCtx).map(t -> t._2).getOrElse(() -> initialCtx);
 
