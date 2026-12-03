@@ -2,7 +2,7 @@ package dotty.tools
 package dotc
 package core
 
-import interfaces.{CacheManager, CompilerCallback}
+import interfaces.{CacheManager, CompilerCallback, FileProvider, InputFile}
 import Decorators.*
 import Periods.*
 import Names.*
@@ -59,8 +59,9 @@ object Contexts {
     store11.newLocation[mutable.WeakHashMap[Symbol, LoadingFailure] | Null]()
 
   private val (cacheManagerLoc, store13) = store12.newLocation[CacheManager](util.DefaultCacheManager.global)
+  private val (fileProviderLoc, store14) = store13.newLocation[FileProvider | Null]()
 
-  private val initialStore = store13
+  private val initialStore = store14
 
   /** The current context */
   inline def ctx(using ctx: Context): Context = ctx
@@ -180,6 +181,9 @@ object Contexts {
     /** Decides the lifetime and sharing of classpath entries and class loaders that outlive one compiler instance. */
     def cacheManager: CacheManager = store(cacheManagerLoc)
 
+    /** Supplies the files behind class path entries and sources that the build tool does not keep on disk, if any. */
+    def fileProvider: FileProvider | Null = store(fileProviderLoc)
+
     /** The Zinc callback implementation if we are run from Zinc, null otherwise */
     def incCallback: IncrementalCallback | Null = store(incCallbackLoc)
 
@@ -280,7 +284,7 @@ object Contexts {
     /** AbstractFile with given path, memoized */
     def getFile(path: String): Option[AbstractFile] = base.files.get(path).orElse(
       try
-        val file = new PlainFile(Path(path))
+        val file = classpath.InputFiles.source(path)(using this)
         base.files(path) = file
         Some(file)
       catch
@@ -766,6 +770,7 @@ object Contexts {
 
     def setCompilerCallback(callback: CompilerCallback): this.type = updateStore(compilerCallbackLoc, callback)
     def setCacheManager(manager: CacheManager): this.type = updateStore(cacheManagerLoc, manager)
+    def setFileProvider(provider: FileProvider): this.type = updateStore(fileProviderLoc, provider)
     def setIncCallback(callback: IncrementalCallback): this.type = updateStore(incCallbackLoc, callback)
     def setProgressCallback(callback: ProgressCallback): this.type = updateStore(progressCallbackLoc, callback)
     def setPrinterFn(printer: Context => Printer): this.type = updateStore(printerFnLoc, printer)
@@ -1069,6 +1074,12 @@ object Contexts {
     /** Sources and Files that were loaded */
     val sources: mutable.Map[AbstractFile, SourceFile] = mutable.Map.empty
     val files: mutable.Map[String, AbstractFile] = mutable.Map.empty
+
+    // What the `FileProvider` answered for each path it was asked about.
+    val providedFiles: mutable.Map[String, Option[InputFile]] = mutable.Map.empty
+
+    // The input file behind each class path entry and source obtained through `InputFiles`, by `AbstractFile.path`.
+    val inputFilesByPath: mutable.Map[String, InputFile] = mutable.Map.empty
 
     /** Cache for magic offset header lookups, scoped to this compiler instance
      *  so that concurrent compilers in the same classloader don't share stale entries. */

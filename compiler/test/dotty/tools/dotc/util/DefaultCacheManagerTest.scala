@@ -24,7 +24,7 @@ class DefaultCacheManagerTest:
     Files.setLastModifiedTime(f, FileTime.fromMillis(Files.getLastModifiedTime(f).toMillis + 5000))
 
   extension (manager: DefaultCacheManager)
-    private def get(f: Path, key: String = "") = manager.acquire[Value](Kind, key, java.util.List.of(f), () => new Value)
+    private def get(f: Path, key: String = "") = manager.acquire[Value](Kind, key, java.util.List.of(new DiskFile(f)), () => new Value)
 
   @Test def sharedWhileLeasedThenClosedAndEvicted(): Unit = withFile: f =>
     val manager = new DefaultCacheManager(deferCloseMillis)
@@ -69,7 +69,7 @@ class DefaultCacheManagerTest:
     val release17 = manager.get(f, "17").value
     assertNotSame(release17, manager.get(f, "21").value)
     assertSame(release17, manager.get(f, "17").value)
-    assertNotSame(release17, manager.acquire[Value]("other", "17", java.util.List.of(f), () => new Value).value)
+    assertNotSame(release17, manager.acquire[Value]("other", "17", java.util.List.of(new DiskFile(f)), () => new Value).value)
 
   @Test def keptUntilTheToolReleasesIt(): Unit = withFile: f =>
     val manager = new DefaultCacheManager(deferCloseMillis = -1)

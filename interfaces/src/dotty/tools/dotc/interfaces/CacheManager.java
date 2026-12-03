@@ -1,7 +1,6 @@
 package dotty.tools.dotc.interfaces;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -39,23 +38,22 @@ public interface CacheManager {
    *  @param kind   One of the constants of this interface, or a kind added by a later compiler.
    *  @param key    Distinguishes values of one kind derived from the same inputs. Has value equality.
    *  @param inputs The files that the value is derived from, in an order that is part of its identity.
+   *                Their ids identify the value, and their versions tell whether it is still valid.
    *  @param create Creates the value. Called at most once.
    */
-  <V extends AutoCloseable> Lease<V> acquire(String kind, Object key, List<Path> inputs, Supplier<V> create);
+  <V extends AutoCloseable> Lease<V> acquire(String kind, Object key, List<? extends InputFile> inputs, Supplier<V> create);
 
   /** Whether a class path entry may be part of a class loader that is shared between compilers.
    *
    *  The classes of an entry that is not stable are loaded afresh by each compiler. By default only
-   *  JAR files are stable, as the contents of a directory can change without its attributes changing.
+   *  JARs are stable, as the contents of a directory can change without its version changing.
    *  A tool that knows more can say so, for example for the class directory of an upstream project
    *  that it will not recompile while compilers that depend on it are open. It is then responsible
    *  for no longer handing out a loader whose entries have changed.
    */
-  default boolean isStable(Path classPathEntry) {
-    Path name = classPathEntry.getFileName();
-    if (name == null) return false;
-    String n = name.toString();
-    return (n.endsWith(".jar") || n.endsWith(".zip")) && Files.isRegularFile(classPathEntry);
+  default boolean isStable(InputFile classPathEntry) {
+    String id = classPathEntry.id();
+    return (id.endsWith(".jar") || id.endsWith(".zip")) && classPathEntry.path().map(Files::isRegularFile).orElse(true);
   }
 
   /** One compiler's hold on a value. */

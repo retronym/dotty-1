@@ -93,8 +93,9 @@ object Plugin {
     // we assume plugins don't use multi-release JARs
     val release = ""
     val policy = ctx.settings.YcachePluginClassLoader.value
-    if locations.forall(location => classpath.CachedClassLoaders.isStable(location.jpath, policy)) then
-      classpath.CachedClassLoaders.loader(interfaces.CacheManager.PLUGIN_CLASS_LOADER, locations.map(_.jpath), release, policy)
+    val entries = locations.map(PlainFile(_))
+    if entries.forall(classpath.CachedClassLoaders.isStable(_, policy)) then
+      classpath.CachedClassLoaders.loader(interfaces.CacheManager.PLUGIN_CLASS_LOADER, entries, release, policy)
     else
       val loader = new AbstractFileClassLoader(locations.map(PlainFile(_)), release, classOf[Plugin].getClassLoader)
       ctx.base.closeableRegistry.register(loader)

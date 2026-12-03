@@ -29,7 +29,7 @@ object MacroClassLoader {
     val dirs: List[AbstractFile] =
       def settingsUrls: List[AbstractFile] =
         val entries = ClassPath.expandPath(ctx.settings.classpath.value, expandStar=true)
-        entries.map(cp => dotty.tools.io.PlainFile(dotty.tools.io.Path(cp))) // may not exist, that's OK
+        entries.map(dotty.tools.dotc.classpath.InputFiles.classLoaderEntry) // may not exist, that's OK
 
       if ctx.mode.is(Mode.Interactive) then
         try
@@ -53,10 +53,10 @@ object MacroClassLoader {
       // The output directory changes between runs, as do the other entries that the cache manager
       // does not consider stable (by default, directories). Only the stable entries are behind the
       // shared loader, which this loader sees as its parent.
-      val (stable, others) = dirs.partition(dir => CachedClassLoaders.isStable(dir.jpath.nn, policy))
+      val (stable, others) = dirs.partition(dir => CachedClassLoaders.isStable(dir, policy))
       val parent =
         if stable.isEmpty then getClass.getClassLoader
-        else CachedClassLoaders.loader(dotty.tools.dotc.interfaces.CacheManager.MACRO_CLASS_LOADER, stable.map(_.jpath.nn), release, policy)
+        else CachedClassLoaders.loader(dotty.tools.dotc.interfaces.CacheManager.MACRO_CLASS_LOADER, stable, release, policy)
       val loader = new AbstractFileClassLoader(others ++ Seq(out), release, parent)
       ctx.base.closeableRegistry.register(loader)
       loader

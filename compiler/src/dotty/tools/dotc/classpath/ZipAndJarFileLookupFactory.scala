@@ -4,9 +4,9 @@
 package dotty.tools.dotc
 package classpath
 
-import java.io.{Closeable, File}
+import java.io.Closeable
 
-import dotty.tools.io.AbstractFile
+import dotty.tools.io.{AbstractFile, InMemoryArchive}
 import dotty.tools.dotc.core.Contexts.*
 import dotty.tools.dotc.interfaces.CacheManager
 import FileUtils.*
@@ -22,19 +22,20 @@ private sealed trait ZipAndJarFileLookupFactory {
 
   def create(zipFile: AbstractFile)(using Context): ClassPath =
     val release = ctx.settings.javaOutputVersion.value
-    val jFile = zipFile.file
     val registry = ctx.base.closeableRegistry
-    if ctx.settings.YdisableFlatCpCaching.value || jFile == null then
-      val result = createForZipFile(zipFile, jFile, release)
+    if !zipFile.isInstanceOf[InMemoryArchive] && zipFile.file == null then
+      throw new IllegalArgumentException(s"Abstract files which don't have an underlying file are not supported. There was $zipFile")
+    else if ctx.settings.YdisableFlatCpCaching.value then
+      val result = createForZipFile(zipFile, release)
       registry.register(result)
       result
     else
       val lease = ctx.cacheManager.acquire[ClassPath & Closeable](
-        kind, ReleaseKey(release), java.util.List.of(jFile.toPath), () => createForZipFile(zipFile, jFile, release))
+        kind, ReleaseKey(release), java.util.List.of(InputFiles.of(zipFile)), () => createForZipFile(zipFile, release))
       registry.register(lease)
       lease.value
 
-  protected def createForZipFile(zipFile: AbstractFile, jFile: File | Null, release: String): ClassPath & Closeable
+  protected def createForZipFile(zipFile: AbstractFile, release: String): ClassPath & Closeable
 
 }
 
@@ -45,7 +46,7 @@ private sealed trait ZipAndJarFileLookupFactory {
 private object ZipAndJarClassPathFactory extends ZipAndJarFileLookupFactory {
   protected def kind: String = CacheManager.CLASSPATH_JAR
 
-  private class ZipArchiveClassPath(protected override val zipFile: File, protected override val release: String)
+  private class ZipArchiveClassPath(protected override val zipFile: AbstractFile, protected override val release: String)
     extends ZipArchiveFileLookup[BinaryFileEntry] {
 
     override def findClassFile(className: String): Option[AbstractFile] =
@@ -59,9 +60,8 @@ private object ZipAndJarClassPathFactory extends ZipAndJarFileLookupFactory {
       file.exists && (file.ext.isTasty || (file.ext.isClass && !file.hasSiblingTasty))
   }
 
-  override protected def createForZipFile(zipFile: AbstractFile, jFile: File | Null, release: String): ClassPath & Closeable =
-    if (jFile == null) throw new IllegalArgumentException(s"Abstract files which don't have an underlying file are not supported. There was $zipFile")
-    else ZipArchiveClassPath(jFile, release)
+  override protected def createForZipFile(zipFile: AbstractFile, release: String): ClassPath & Closeable =
+    ZipArchiveClassPath(zipFile, release)
 }
 
 /**
@@ -71,16 +71,15 @@ private object ZipAndJarClassPathFactory extends ZipAndJarFileLookupFactory {
 private object ZipAndJarSourcePathFactory extends ZipAndJarFileLookupFactory {
   protected def kind: String = CacheManager.SOURCEPATH_JAR
 
-  private class ZipArchiveSourcePath(protected override val zipFile: File, protected override val release: String) extends ZipArchiveFileLookup[SourceFileEntry] {
+  private class ZipArchiveSourcePath(protected override val zipFile: AbstractFile, protected override val release: String) extends ZipArchiveFileLookup[SourceFileEntry] {
     override def sources(inPackage: String): Iterable[SourceFileEntry] = files(inPackage)
 
     override protected def createFileEntry(file: AbstractFile): SourceFileEntry = SourceFileEntry(file)
     override protected def isRequiredFileType(file: AbstractFile): Boolean = file.ext.isSourceExtension
   }
 
-  override protected def createForZipFile(zipFile: AbstractFile, jFile: File | Null, release: String): ClassPath & Closeable =
-    assert(jFile != null, "Zip file in ZipAndJarSourcePathFactory cannot be null")
-    ZipArchiveSourcePath(jFile, release)
+  override protected def createForZipFile(zipFile: AbstractFile, release: String): ClassPath & Closeable =
+    ZipArchiveSourcePath(zipFile, release)
 }
 
 /** The compiler's part of a cache key for a value that depends on `-release`, which selects the

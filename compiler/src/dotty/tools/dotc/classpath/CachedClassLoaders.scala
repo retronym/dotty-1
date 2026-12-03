@@ -1,11 +1,9 @@
 package dotty.tools.dotc.classpath
 
-import java.nio.file.Path
-
 import scala.jdk.CollectionConverters.*
 
 import dotty.tools.dotc.core.Contexts.*
-import dotty.tools.io.{AbstractFileClassLoader, PlainFile}
+import dotty.tools.io.{AbstractFile, AbstractFileClassLoader, InMemoryArchive}
 
 /** Classloaders for the class path entries that macros and compiler plugins are loaded from.
  *
@@ -22,18 +20,18 @@ private[dotc] object CachedClassLoaders:
   private val compilerLoader = getClass.getClassLoader
 
   /** Whether a classpath entry can be part of a shared loader under the given policy. */
-  def isStable(entry: Path, policy: String)(using Context): Boolean =
-    policy != NoCaching && ctx.cacheManager.isStable(entry)
+  def isStable(entry: AbstractFile, policy: String)(using Context): Boolean =
+    policy != NoCaching && (entry.jpath != null || entry.isInstanceOf[InMemoryArchive]) && ctx.cacheManager.isStable(InputFiles.of(entry))
 
   /** A loader for `entries` whose parent is the loader of the compiler, released along with the current compiler instance.
    *  Under the `last-modified` policy it is obtained from the `CacheManager`, as the given kind,
    *  which by default shares it with the other compilers that ask for the same entries while those are unchanged.
    */
-  def loader(kind: String, entries: Seq[Path], release: String, policy: String)(using Context): AbstractFileClassLoader =
-    def create() = new AbstractFileClassLoader(entries.map(entry => PlainFile(dotty.tools.io.Path(entry))), release, compilerLoader)
+  def loader(kind: String, entries: Seq[AbstractFile], release: String, policy: String)(using Context): AbstractFileClassLoader =
+    def create() = new AbstractFileClassLoader(entries, release, compilerLoader)
     val registry = ctx.base.closeableRegistry
     if policy == LastModified then
-      val lease = ctx.cacheManager.acquire[AbstractFileClassLoader](kind, ReleaseKey(release), entries.asJava, () => create())
+      val lease = ctx.cacheManager.acquire[AbstractFileClassLoader](kind, ReleaseKey(release), entries.map(InputFiles.of).asJava, () => create())
       registry.register(lease)
       lease.value
     else

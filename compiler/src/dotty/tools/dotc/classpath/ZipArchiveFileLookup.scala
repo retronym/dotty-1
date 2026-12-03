@@ -4,7 +4,7 @@
 package dotty.tools.dotc.classpath
 
 
-import java.io.{Closeable, File}
+import java.io.Closeable
 
 import dotty.tools.io.AbstractFile
 import FileUtils.*
@@ -15,10 +15,13 @@ import FileUtils.*
  * It's aware of things like e.g. META-INF directory which is correctly skipped.
  */
 private trait ZipArchiveFileLookup[FileEntryType] extends ClassPath, Closeable {
-  protected val zipFile: File
+  /** The JAR to look in: a file on disk, or an archive held in memory. */
+  protected val zipFile: AbstractFile
   protected val release: String
 
-  private val archive = AbstractFile.getDirectory(zipFile.toPath, release).nn
+  private val archive: AbstractFile = zipFile.jpath match
+    case null => zipFile
+    case path => AbstractFile.getDirectory(path, release).nn
 
   override def packages(inPackage: String): Iterable[String] =
     findDirEntry(inPackage) match {

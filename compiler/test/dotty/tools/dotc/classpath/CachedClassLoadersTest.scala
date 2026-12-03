@@ -8,7 +8,9 @@ import org.junit.Test
 
 import dotty.tools.dotc.core.Contexts.*
 import dotty.tools.dotc.core.MacroClassLoader
-import dotty.tools.dotc.interfaces.CacheManager
+import scala.jdk.CollectionConverters.*
+
+import dotty.tools.dotc.interfaces.{CacheManager, InputFile}
 import dotty.tools.dotc.util.DefaultCacheManager
 import dotty.tools.io.AbstractFile
 
@@ -57,10 +59,10 @@ class CachedClassLoadersTest:
   /** A manager of a build tool that keeps values until told otherwise, and records what the compiler asks for. */
   private class ToolManager(stableDir: Path | Null = null) extends DefaultCacheManager(deferCloseMillis = -1):
     val acquired = collection.mutable.ListBuffer.empty[(String, List[Path])]
-    override def acquire[V <: AutoCloseable](kind: String, key: Object, inputs: java.util.List[Path], create: java.util.function.Supplier[V]): CacheManager.Lease[V] =
-      acquired += ((kind, List.from(inputs.toArray(new Array[Path](0)))))
+    override def acquire[V <: AutoCloseable](kind: String, key: Object, inputs: java.util.List[? <: InputFile], create: java.util.function.Supplier[V]): CacheManager.Lease[V] =
+      acquired += ((kind, inputs.asScala.toList.map(_.path.get)))
       super.acquire(kind, key, inputs, create)
-    override def isStable(entry: Path): Boolean = entry == stableDir || super.isStable(entry)
+    override def isStable(entry: InputFile): Boolean = entry.path.filter(_ == stableDir).isPresent || super.isStable(entry)
 
   @Test def managerOfTheContextDecidesTheLifetime(): Unit = withJar: jar =>
     val manager = new ToolManager
