@@ -41,6 +41,8 @@ public interface CacheManager {
    *  @param key    Distinguishes values of one kind derived from the same inputs. Has value equality.
    *  @param inputs The files that the value is derived from, in an order that is part of its identity.
    *                Their ids identify the value, and their versions tell whether it is still valid.
+   *                Empty if the user asked for the value to be reused regardless, in which case it has
+   *                no file to be invalidated by.
    *  @param create Creates the value. Called at most once.
    */
   <V extends AutoCloseable> Lease<V> acquire(String kind, Object key, List<? extends InputFile> inputs, Supplier<V> create);
