@@ -5,9 +5,9 @@ import scala.util.control.NonFatal
 
 /** The resources to close when a compiler instance is closed. */
 final class CloseableRegistry extends Closeable:
-  private var closeables: List[Closeable] = Nil
+  private var closeables: List[AutoCloseable] = Nil
 
-  def register(c: Closeable): Unit = synchronized:
+  def register(c: AutoCloseable): Unit = synchronized:
     closeables ::= c
 
   /** Closes the registered resources, most recently registered first.

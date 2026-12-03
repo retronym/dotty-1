@@ -2,7 +2,7 @@ package dotty.tools
 package dotc
 package core
 
-import interfaces.CompilerCallback
+import interfaces.{CacheManager, CompilerCallback}
 import Decorators.*
 import Periods.*
 import Names.*
@@ -58,7 +58,9 @@ object Contexts {
   private val (retainedSymbolLoadingFailuresLoc, store12) =
     store11.newLocation[mutable.WeakHashMap[Symbol, LoadingFailure] | Null]()
 
-  private val initialStore = store12
+  private val (cacheManagerLoc, store13) = store12.newLocation[CacheManager](util.DefaultCacheManager.global)
+
+  private val initialStore = store13
 
   /** The current context */
   inline def ctx(using ctx: Context): Context = ctx
@@ -174,6 +176,9 @@ object Contexts {
 
     /** The compiler callback implementation, or null if no callback will be called. */
     def compilerCallback: CompilerCallback | Null = store(compilerCallbackLoc)
+
+    /** Decides the lifetime and sharing of classpath entries and class loaders that outlive one compiler instance. */
+    def cacheManager: CacheManager = store(cacheManagerLoc)
 
     /** The Zinc callback implementation if we are run from Zinc, null otherwise */
     def incCallback: IncrementalCallback | Null = store(incCallbackLoc)
@@ -760,6 +765,7 @@ object Contexts {
 
 
     def setCompilerCallback(callback: CompilerCallback): this.type = updateStore(compilerCallbackLoc, callback)
+    def setCacheManager(manager: CacheManager): this.type = updateStore(cacheManagerLoc, manager)
     def setIncCallback(callback: IncrementalCallback): this.type = updateStore(incCallbackLoc, callback)
     def setProgressCallback(callback: ProgressCallback): this.type = updateStore(progressCallbackLoc, callback)
     def setPrinterFn(printer: Context => Printer): this.type = updateStore(printerFnLoc, printer)

@@ -50,12 +50,13 @@ object MacroClassLoader {
       ctx.base.closeableRegistry.register(loader)
       loader
     else
-      // The output directory, and any other directory, changes between runs, so only the JARs
-      // are behind the shared loader. This loader sees them as its parent.
-      val (jars, others) = dirs.partition(dir => CachedClassLoaders.isCacheable(dir.jpath.nn))
+      // The output directory changes between runs, as do the other entries that the cache manager
+      // does not consider stable (by default, directories). Only the stable entries are behind the
+      // shared loader, which this loader sees as its parent.
+      val (stable, others) = dirs.partition(dir => CachedClassLoaders.isStable(dir.jpath.nn, policy))
       val parent =
-        if jars.isEmpty then getClass.getClassLoader
-        else CachedClassLoaders.jarLoader(jars.map(_.jpath.nn), release, policy)
+        if stable.isEmpty then getClass.getClassLoader
+        else CachedClassLoaders.loader(dotty.tools.dotc.interfaces.CacheManager.MACRO_CLASS_LOADER, stable.map(_.jpath.nn), release, policy)
       val loader = new AbstractFileClassLoader(others ++ Seq(out), release, parent)
       ctx.base.closeableRegistry.register(loader)
       loader
