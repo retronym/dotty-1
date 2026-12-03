@@ -83,6 +83,13 @@ public class CompilerBridgeDriver extends Driver {
 
   synchronized public void run(
       VirtualFile[] sources, AnalysisCallback callback, Logger log, Reporter delegate, CompileProgress progress) {
+    run(sources, callback, log, delegate, progress, null);
+  }
+
+  /** @param resources Zinc's say over the files and reusable resources of the compiler, or null to leave them to the compiler. */
+  synchronized public void run(
+      VirtualFile[] sources, AnalysisCallback callback, Logger log, Reporter delegate, CompileProgress progress,
+      xsbti.compile.CompilerResources resources) {
     VirtualFile[] sortedSources = new VirtualFile[sources.length];
     System.arraycopy(sources, 0, sortedSources, 0, sources.length);
     Arrays.sort(sortedSources, (x0, x1) -> x0.id().compareTo(x1.id()));
@@ -121,11 +128,15 @@ public class CompilerBridgeDriver extends Driver {
     try {
       log.debug(this::infoOnCachedCompiler);
 
-      Contexts.Context initialCtx = baseCtx
+      Contexts.FreshContext initialCtx = baseCtx
         .fresh()
         .setReporter(reporter)
         .setIncCallback(incCallback)
         .setProgressCallback(progressCallback);
+      if (resources != null) {
+        ZincResources zincResources = new ZincResources(resources);
+        initialCtx.setCacheManager(zincResources).setFileProvider(zincResources);
+      }
 
       Contexts.Context context = setup(args, initialCtx).map(t -> t._2).getOrElse(() -> initialCtx);
 
