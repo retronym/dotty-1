@@ -39,20 +39,12 @@ private[dotc] final class JavaFileManagerClassPath(
 ) extends ClassPath, Closeable:
   import JavaFileManagerClassPath.*
 
-  private val standard: StandardJavaFileManager | Null = fileManager match
-    case fm: StandardJavaFileManager => fm
-    case _ => null
-
-  private val archives = new ConcurrentHashMap[String, AbstractFile]
+  private val files = new JavaFileObjectFiles(fileManager)
+  import files.sameDirectory
 
   /** A file found in a location, and where it stood in the listing. */
   private final class Listed(val fileName: String, val obj: JavaFileObject, val seq: Int, pkg: Package):
-    lazy val file: AbstractFile =
-      val path = pathOf(obj)
-      // A file in a directory or in the JDK image is the same file as the one a `DirectoryClassPath`
-      // or a source given on the command line would denote, so it has to compare equal to it.
-      if path != null && path.getFileSystem.provider.getScheme != "jar" then path.toPlainFile
-      else new FileObjectFile(fileName, obj, pkg)
+    lazy val file: AbstractFile = files.wrap(fileName, obj, pkg)
 
   /** The files of one package across all locations. As a directory, it resolves siblings of its files. */
   private final class Package(override val name: String) extends AbstractFile:
@@ -94,40 +86,6 @@ private[dotc] final class JavaFileManagerClassPath(
           case l => l
         if listed == null then null else listed.file
   end Package
-
-  /** A member of an archive, or any other file that the file manager cannot say the path of. */
-  private final class FileObjectFile(override val name: String, obj: JavaFileObject, pkg: Package) extends AbstractFile:
-    def path: String = obj.getName
-    def jpath: JPath | Null = null
-    override def container: Option[AbstractFile] = Some(pkg)
-    // Incremental compilation records a dependency on a class in a JAR as one on the JAR.
-    override lazy val enclosing: Option[AbstractFile] =
-      val uri = obj.toUri
-      val member = if uri.getScheme == "jar" then uri.getRawSchemeSpecificPart.indexOf("!/") else -1
-      if member < 0 then None
-      else
-        val archive = uri.getRawSchemeSpecificPart.substring(0, member)
-        Some(archives.computeIfAbsent(archive, a => JPath.of(URI.create(a)).toPlainFile))
-    override def isVirtual: Boolean = true
-    def isDirectory: Boolean = false
-    def lastModified: Long = obj.getLastModified
-    def input: InputStream = obj.openInputStream()
-    def output: OutputStream = unsupported()
-    def iterator: Iterator[AbstractFile] = Iterator.empty
-    def lookupName(name: String, directory: Boolean): AbstractFile | Null = null
-    override def toString: String = path
-
-  private def pathOf(obj: JavaFileObject): JPath | Null =
-    if standard == null then null
-    else
-      try standard.asPath(obj)
-      catch case _: UnsupportedOperationException => null
-
-  private def sameDirectory(a: JavaFileObject, b: JavaFileObject): Boolean =
-    val pathA = pathOf(a)
-    val pathB = pathOf(b)
-    if pathA != null && pathB != null then Objects.equals(pathA.getParent, pathB.getParent)
-    else a.toUri.resolve(".") == b.toUri.resolve(".")
 
   private lazy val index: java.util.HashMap[String, Package] =
     val packages = new java.util.HashMap[String, Package]
@@ -193,14 +151,67 @@ private[dotc] final class JavaFileManagerClassPath(
           case listed => Some(listed.file)
 
   override def searchLocations: Iterable[AbstractFile] =
-    if standard != null && classPath then
-      standard.getLocationAsPaths(StandardLocation.CLASS_PATH).asScala.map(_.toPlainFile).toList
-    else Nil
+    fileManager match
+      case standard: StandardJavaFileManager if classPath =>
+        standard.getLocationAsPaths(StandardLocation.CLASS_PATH).asScala.map(_.toPlainFile).toList
+      case _ => Nil
 
   override def close(): Unit = if owned then fileManager.close()
 
   override def toString: String = s"JavaFileManagerClassPath(${searchLocations.mkString(java.io.File.pathSeparator)})"
 end JavaFileManagerClassPath
+
+/** Presents the files of a file manager as the compiler's own kind of file. */
+private final class JavaFileObjectFiles(fileManager: JavaFileManager):
+  private val standard: StandardJavaFileManager | Null = fileManager match
+    case fm: StandardJavaFileManager => fm
+    case _ => null
+
+  private val archives = new ConcurrentHashMap[String, AbstractFile]
+
+  /** @param container The directory in which siblings of the file are looked up, if any. */
+  def wrap(name: String, obj: JavaFileObject, container: AbstractFile | Null): AbstractFile =
+    val path = pathOf(obj)
+    // A file in a directory or in the JDK image is the same file as the one a `DirectoryClassPath`
+    // or a source given on the command line would denote, so it has to compare equal to it.
+    if path != null && path.getFileSystem.provider.getScheme != "jar" then path.toPlainFile
+    else new FileObjectFile(name, obj, container)
+
+  /** A member of an archive, or any other file that the file manager cannot say the path of. */
+  private final class FileObjectFile(override val name: String, obj: JavaFileObject, dir: AbstractFile | Null) extends AbstractFile:
+    def path: String = obj.getName
+    def jpath: JPath | Null = null
+    override def container: Option[AbstractFile] = Option(dir)
+    // Incremental compilation records a dependency on a class in a JAR as one on the JAR.
+    override lazy val enclosing: Option[AbstractFile] =
+      val uri = obj.toUri
+      val member = if uri.getScheme == "jar" then uri.getRawSchemeSpecificPart.indexOf("!/") else -1
+      if member < 0 then None
+      else
+        val archive = uri.getRawSchemeSpecificPart.substring(0, member)
+        Some(archives.computeIfAbsent(archive, a => JPath.of(URI.create(a)).toPlainFile))
+    override def isVirtual: Boolean = true
+    def isDirectory: Boolean = false
+    def lastModified: Long = obj.getLastModified
+    def input: InputStream = obj.openInputStream()
+    def output: OutputStream = unsupported()
+    def iterator: Iterator[AbstractFile] = Iterator.empty
+    def lookupName(name: String, directory: Boolean): AbstractFile | Null = null
+    override def toString: String = path
+
+  private def pathOf(obj: JavaFileObject): JPath | Null =
+    if standard == null then null
+    else
+      // Thrown for a file object that is not the file manager's own, such as javac's view of a `ct.sym` entry.
+      try standard.asPath(obj)
+      catch case _: UnsupportedOperationException | _: IllegalArgumentException => null
+
+  def sameDirectory(a: JavaFileObject, b: JavaFileObject): Boolean =
+    val pathA = pathOf(a)
+    val pathB = pathOf(b)
+    if pathA != null && pathB != null then Objects.equals(pathA.getParent, pathB.getParent)
+    else a.toUri.resolve(".") == b.toUri.resolve(".")
+end JavaFileObjectFiles
 
 private[dotc] object JavaFileManagerClassPath:
   /** The values of `-Yclasspath-file-manager`. */

@@ -4,7 +4,7 @@ package config
 
 import WrappedProperties.AccessControl
 import io.Directory
-import classpath.{ClassPath, ClassPathFactory, JavaFileManagerClassPath}
+import classpath.{ClassPath, ClassPathFactory, JavaFileManagerClassPath, JavacPlatformClassPath}
 import PartialFunction.condOpt
 import core.Contexts.*
 import Settings.*
@@ -211,8 +211,14 @@ class PathResolver(precomputedSourcePackages: Option[LogicalPackage] = None)(usi
 
     /** The same elements as `basis`, in the same order, seen through a `javax.tools.JavaFileManager`. */
     private def fileManagerBasis(release: Option[String]): List[Iterable[ClassPath]] =
-      val systemModules = JavaFileManagerClassPath.coversJdk(release)
-      val jdk = if systemModules then None else ClassPath.jrt(release)
+      // Before Java 18 a javac task cannot say where it found a class, so only the image of the
+      // running JDK can be listed, through the file manager.
+      val javacPlatform = JavaFileManagerClassPath.mode == JavaFileManagerClassPath.All && JavacPlatformClassPath.isSupported
+      val systemModules = !javacPlatform && JavaFileManagerClassPath.coversJdk(release)
+      val jdk =
+        if javacPlatform then Some(JavacPlatformClassPath.create(release))
+        else if systemModules then None
+        else ClassPath.jrt(release)
       val logicalSources = precomputedSourcePackages.isDefined && settings.YlogicalPackageLoading.value
       ctx.javaFileManager match
         case null =>
