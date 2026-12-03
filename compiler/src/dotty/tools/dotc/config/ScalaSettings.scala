@@ -511,6 +511,9 @@ private sealed trait YSettings extends SettingGroup:
   val YlogClasspath: Setting[Boolean] = BooleanSetting(ForkSetting, "Ylog-classpath", "Output information about what classpath is being applied.")
   val YdisableFlatCpCaching: Setting[Boolean] = BooleanSetting(ForkSetting, "YdisableFlatCpCaching", "Do not cache flat classpath representation of classpath elements from jars across compiler instances.")
 
+  val YcacheMacroClassLoader: Setting[String] = ChoiceSetting(ForkSetting, "Ycache-macro-class-loader", "policy", "Policy for sharing the class loader of the JARs that macros are loaded from across compiler instances. With `last-modified`, classes from those JARs do not see classes from classpath directories, and take precedence over them.", classpath.CachedClassLoaders.policies, classpath.CachedClassLoaders.NoCaching)
+  val YcachePluginClassLoader: Setting[String] = ChoiceSetting(ForkSetting, "Ycache-plugin-class-loader", "policy", "Policy for sharing the class loaders of compiler plugins packaged as JARs across compiler instances.", classpath.CachedClassLoaders.policies, classpath.CachedClassLoaders.NoCaching)
+
   val Yreporter: Setting[String] = StringSetting(ForkSetting, name = "Yreporter", helpArg = "<class>", descr = "Specify a dotty.tools.dotc.reporting.Reporter", default = "dotty.tools.dotc.reporting.ConsoleReporter")
 
   val Yscala2Unpickler: Setting[String] = StringSetting(ForkSetting, "Yscala2-unpickler", "", "Control where we may get Scala 2 symbols from. This is either \"always\", \"never\", or a classpath.", "always")

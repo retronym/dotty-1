@@ -18,10 +18,17 @@ import java.net.{URL, URLConnection}
 
 import scala.jdk.CollectionConverters.IteratorHasAsJava
 
-class AbstractFileClassLoader(entries: Seq[AbstractFile], jarVersion: String, parent: ClassLoader) extends ClassLoader(parent):
+class AbstractFileClassLoader(entries: Seq[AbstractFile], jarVersion: String, parent: ClassLoader) extends ClassLoader(parent), java.io.Closeable:
   def this(dir: AbstractFile, jarVersion: String, parent: ClassLoader) = this(Seq(dir), jarVersion, parent)
 
+  // The archives opened for JAR entries, which `close()` closes. Declared before its first use in `open`.
+  private var openedArchives: List[java.io.Closeable] = Nil
+
   private var _searchLocations = entries.flatMap(open)
+
+  /** Closes the JARs this loader reads from. They are reopened if a class is loaded afterwards. */
+  def close(): Unit = synchronized:
+    openedArchives.foreach(_.close())
 
   // Needs to be publicly exposed to be consumed by the eldritch horror that is ClasspathFromClassloader
   def searchLocations: Seq[AbstractFile] =
@@ -33,7 +40,12 @@ class AbstractFileClassLoader(entries: Seq[AbstractFile], jarVersion: String, pa
   // Mimic URLClassLoader's logic of "if it ends in / it's a dir, otherwise it's a JAR"
   private def open(entry: AbstractFile): Option[AbstractFile] =
     if !entry.exists || entry.isDirectory then Some(entry) // may not exist yet but we should still look at it later
-    else Option(AbstractFile.getDirectory(entry.path, jarVersion))
+    else
+      val archive = AbstractFile.getDirectory(entry.path, jarVersion)
+      archive match
+        case c: java.io.Closeable => synchronized { openedArchives ::= c }
+        case _ =>
+      Option(archive)
 
   override protected def findClass(name: String): Class[?] =
     searchLocations.iterator.flatMap(_.lookupPath(name, '.', lastSuffix = ".class", directory = false)).nextOption().map(file =>

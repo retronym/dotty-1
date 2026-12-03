@@ -89,11 +89,16 @@ object Plugin {
   /** Create a class loader with the specified locations plus
    *  the loader that loaded the Scala compiler.
    */
-  private def loaderFor(locations: Seq[Path]): ClassLoader = {
-    val compilerLoader = classOf[Plugin].getClassLoader
-
+  private def loaderFor(locations: Seq[Path])(using Context): ClassLoader = {
     // we assume plugins don't use multi-release JARs
-    new AbstractFileClassLoader(locations.map(PlainFile(_)), "", compilerLoader)
+    val release = ""
+    val policy = ctx.settings.YcachePluginClassLoader.value
+    if locations.forall(location => classpath.CachedClassLoaders.isCacheable(location.jpath)) then
+      classpath.CachedClassLoaders.jarLoader(locations.map(_.jpath), release, policy)
+    else
+      val loader = new AbstractFileClassLoader(locations.map(PlainFile(_)), release, classOf[Plugin].getClassLoader)
+      ctx.base.closeableRegistry.register(loader)
+      loader
   }
 
   type AnyClass = Class[?]
@@ -121,7 +126,7 @@ object Plugin {
   def loadAllFrom(
     paths: List[List[Path]],
     dirs: List[Path],
-    ignoring: List[String]): List[Try[Plugin]] = {
+    ignoring: List[String])(using Context): List[Try[Plugin]] = {
 
     def fromFile(inputStream: InputStream, path: Path): String = {
       val props = new Properties

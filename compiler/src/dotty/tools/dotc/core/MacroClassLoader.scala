@@ -5,7 +5,7 @@ import dotty.tools.dotc.core.Contexts.*
 import dotty.tools.dotc.core.Mode
 import dotty.tools.dotc.util.Property
 import dotty.tools.dotc.reporting.trace
-import dotty.tools.dotc.classpath.ClassPath
+import dotty.tools.dotc.classpath.{CachedClassLoaders, ClassPath}
 
 object MacroClassLoader {
 
@@ -40,6 +40,24 @@ object MacroClassLoader {
       else
         settingsUrls
     val out = ctx.settings.outputDir.value // to find classes in case of suspended compilation
-    new AbstractFileClassLoader(dirs ++ Seq(out), ctx.settings.javaOutputVersion.value, getClass.getClassLoader)
+    val release = ctx.settings.javaOutputVersion.value
+    val policy = ctx.settings.YcacheMacroClassLoader.value
+    if ctx.mode.is(Mode.Interactive) then
+      // Created on each use and never closed explicitly, as the compiler instance lives on.
+      new AbstractFileClassLoader(dirs ++ Seq(out), release, getClass.getClassLoader)
+    else if policy == CachedClassLoaders.NoCaching then
+      val loader = new AbstractFileClassLoader(dirs ++ Seq(out), release, getClass.getClassLoader)
+      ctx.base.closeableRegistry.register(loader)
+      loader
+    else
+      // The output directory, and any other directory, changes between runs, so only the JARs
+      // are behind the shared loader. This loader sees them as its parent.
+      val (jars, others) = dirs.partition(dir => CachedClassLoaders.isCacheable(dir.jpath.nn))
+      val parent =
+        if jars.isEmpty then getClass.getClassLoader
+        else CachedClassLoaders.jarLoader(jars.map(_.jpath.nn), release, policy)
+      val loader = new AbstractFileClassLoader(others ++ Seq(out), release, parent)
+      ctx.base.closeableRegistry.register(loader)
+      loader
   }
 }
