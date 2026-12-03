@@ -11,6 +11,7 @@ import java.util.function.Supplier
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
+import scala.util.{Success, Try}
 import scala.util.control.NonFatal
 
 import dotty.tools.dotc.interfaces.{CacheManager, InputFile}
@@ -29,15 +30,26 @@ class DefaultCacheManager(deferCloseMillis: Long, checkStamps: Boolean = true) e
   import DefaultCacheManager.timer
 
   private case class Key(kind: String, key: Object, inputs: Seq[String])
-  private final class Entry(val key: Key, val stamps: Seq[Object], val value: AutoCloseable):
+  private final class Entry(val key: Key, val stamps: Seq[Object], create: Supplier[? <: AutoCloseable]):
     var leases = 0
     var deferredClose: TimerTask | Null = null
 
-  // All state, including that of the entries, is guarded by the monitor of `entries`.
+    // Created on first use under the monitor of the entry, so that compilers creating different
+    // values do not wait for each other.
+    private var created: Try[AutoCloseable] | Null = null
+    def value: AutoCloseable = synchronized:
+      if created == null then created = Try(create.get())
+      created.nn.get
+    def closeValue(): Unit = synchronized:
+      created match
+        case Success(v) => try v.close() catch case NonFatal(_) => ()
+        case _ =>
+
+  // All other state, including that of the entries, is guarded by the monitor of `entries`.
   private val entries = mutable.Map.empty[Key, Entry]
 
   def acquire[V <: AutoCloseable](kind: String, key: Object, inputs: java.util.List[? <: InputFile], create: Supplier[V]): Lease[V] =
-    entries.synchronized:
+    val entry = entries.synchronized:
       val files = inputs.asScala.toList
       val k = Key(kind, key, files.map(_.id))
       val stamps = if checkStamps then files.map(_.version) else Nil
@@ -45,12 +57,23 @@ class DefaultCacheManager(deferCloseMillis: Long, checkStamps: Boolean = true) e
         case Some(e) if e.stamps == stamps => e
         case stale =>
           stale.foreach(retire)
-          val e = new Entry(k, stamps, create.get())
+          val e = new Entry(k, stamps, create)
           entries(k) = e
           e
       entry.leases += 1
       cancelDeferredClose(entry)
-      new EntryLease[V](entry)
+      entry
+    val lease = new EntryLease[V](entry)
+    var created = false
+    try
+      entry.value
+      created = true
+    finally
+      if !created then
+        // Not to be handed to the next compiler, which gets to try again.
+        entries.synchronized(if isCurrent(entry) then entries.remove(entry.key))
+        lease.close()
+    lease
 
   /** Stops sharing every value derived from the file with this id, and closes those that are not leased. */
   def invalidate(id: String): Unit = entries.synchronized:
@@ -87,9 +110,7 @@ class DefaultCacheManager(deferCloseMillis: Long, checkStamps: Boolean = true) e
   private def retire(entry: Entry): Unit =
     cancelDeferredClose(entry)
     if isCurrent(entry) then entries.remove(entry.key)
-    if entry.leases == 0 then
-      try entry.value.close()
-      catch case NonFatal(_) => ()
+    if entry.leases == 0 then entry.closeValue()
 
   private def deferClose(entry: Entry): Unit =
     val task: TimerTask = new TimerTask:

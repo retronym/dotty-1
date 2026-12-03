@@ -22,6 +22,8 @@ public interface CacheManager {
   String CLASSPATH_JAR = "classpath-jar";
   /** The contents of a JAR on the source path. */
   String SOURCEPATH_JAR = "sourcepath-jar";
+  /** The classes of an earlier JDK release, from `ct.sym`. */
+  String CT_SYM_CLASSPATH = "ct-sym-classpath";
   /** A class loader for the JARs that macros are loaded from. */
   String MACRO_CLASS_LOADER = "macro-class-loader";
   /** A class loader for a compiler plugin. */
