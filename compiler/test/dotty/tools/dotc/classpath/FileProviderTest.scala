@@ -147,3 +147,25 @@ class FileProviderTest:
       else assertNotSame("replaced when its version changes", loader1.getParent, loader3.getParent)
       compiler3.close()
     manager.close()
+
+  @Test def multiReleaseJarInMemoryReadsLikeOneOnDisk(): Unit = withTempDir: dir =>
+    val bytes = new ByteArrayOutputStream
+    val manifest = new java.util.jar.Manifest
+    manifest.getMainAttributes.put(java.util.jar.Attributes.Name.MANIFEST_VERSION, "1.0")
+    manifest.getMainAttributes.put(java.util.jar.Attributes.Name.MULTI_RELEASE, "true")
+    val jar = new JarOutputStream(bytes, manifest)
+    for (name, content) <- List("a.txt" -> "base", "META-INF/versions/9/a.txt" -> "nine", "META-INF/versions/9/b.txt" -> "nine", "META-INF/versions/99/a.txt" -> "future") do
+      jar.putNextEntry(new JarEntry(name))
+      jar.write(content.getBytes)
+    jar.close()
+    val onDisk = Files.write(dir.resolve("mr.jar"), bytes.toByteArray)
+
+    def read(file: dotty.tools.io.AbstractFile | Null): String | Null =
+      if file == null then null else new String(file.toByteArray)
+    for release <- List("", "17") do
+      val inMemory = new dotty.tools.io.InMemoryArchive("/memory/mr.jar", () => new ByteArrayInputStream(bytes.toByteArray), release)
+      val reference = dotty.tools.io.AbstractFile.getDirectory(onDisk.toString, release).nn
+      for name <- List("a.txt", "b.txt") do
+        assertEquals(s"$name with release '$release'", read(reference.lookupName(name, directory = false)), read(inMemory.lookupName(name, directory = false)))
+      assertEquals(if release.isEmpty then "base" else "nine", read(inMemory.lookupName("a.txt", directory = false)))
+

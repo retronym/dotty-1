@@ -587,6 +587,8 @@ class DependencyRecorder {
         depFile.enclosing match
           case Some(archive) if archive.jpath != null => // The dependency comes from a JAR
             binaryDependency(archive.jpath.nn, binaryClassName)
+          case Some(archive: dotty.tools.io.InMemoryArchive) => // A JAR that the build tool holds in memory, known to it by this path
+            binaryDependency(java.nio.file.Paths.get(archive.path), binaryClassName)
           case _ if depFile.jpath != null =>
             binaryDependency(if isTasty then cachedSiblingClass(depFile) else depFile.jpath.nn, binaryClassName)
           case _ =>

@@ -25,12 +25,12 @@ final class InMemoryArchive(override val path: String, open: () => InputStream, 
         entry = in.getNextEntry
     finally in.close()
 
-    val root = new Dir("", path, None)
+    val root = new Dir(this, "", path, None)
     for (name, bytes) <- selectRelease(contents, release) do
       val segments = name.split('/').filter(_.nonEmpty)
       if segments.nonEmpty then
         val dir = segments.init.foldLeft(root)(_.subdirectory(_))
-        dir.entries(segments.last) = new File(segments.last, s"$path($name)", bytes, dir)
+        dir.entries(segments.last) = new File(this, segments.last, s"$path($name)", bytes, dir)
     root
 
   override def name: String = path.substring(path.lastIndexOf('/') + 1)
@@ -71,13 +71,20 @@ object InMemoryArchive:
           version <- rest.substring(0, slash).toIntOption
           if version <= target
         yield (version, rest.substring(slash + 1), bytes)
-      for (_, name, bytes) <- applicable.sortBy(_._1) do result(name) = bytes
+      // Like the reader of a JAR on disk, which lists the unversioned entries and reads the version that applies.
+      for (_, name, bytes) <- applicable.sortBy(_._1) if base.contains(name) do result(name) = bytes
       result
 
-  private final class Dir(override val name: String, override val path: String, parent: Option[Dir]) extends AbstractFile:
+  private final class Dir(archive: InMemoryArchive, override val name: String, override val path: String, parent: Option[Dir]) extends AbstractFile:
     val entries = mutable.LinkedHashMap.empty[String, AbstractFile]
-    def subdirectory(name: String): Dir = entries.getOrElseUpdate(name, new Dir(name, s"$path/$name", Some(this))).asInstanceOf[Dir]
+    def subdirectory(name: String): Dir = entries.get(name) match
+      case Some(dir: Dir) => dir
+      case _ => // also for an archive with a file where a later entry has a directory
+        val dir = new Dir(archive, name, s"$path/$name", Some(this))
+        entries(name) = dir
+        dir
     override def container: Option[AbstractFile] = parent
+    override def enclosing: Option[AbstractFile] = Some(archive)
     override def jpath: JPath | Null = null
     override def exists: Boolean = true
     override def isDirectory: Boolean = true
@@ -89,6 +96,7 @@ object InMemoryArchive:
     override def lookupName(name: String, directory: Boolean): AbstractFile | Null =
       entries.get(name).filter(_.isDirectory == directory).orNull
 
-  private final class File(override val name: String, path: String, bytes: Array[Byte], parent: Dir) extends VirtualFile(path, bytes):
+  private final class File(archive: InMemoryArchive, override val name: String, path: String, bytes: Array[Byte], parent: Dir) extends VirtualFile(path, bytes):
+    override def enclosing: Option[AbstractFile] = Some(archive)
     override def jpath: JPath | Null = null
     override def container: Option[AbstractFile] = Some(parent)
