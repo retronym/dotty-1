@@ -40,18 +40,44 @@ class FileProviderTest:
     try !new Driver().process(args.toArray, ctx).hasErrors
     finally base.close()
 
-  /** The bytes of a JAR of the classes compiled from `source`. */
-  private def libraryJar(source: String): Array[Byte] = withTempDir: dir =>
+  /** The bytes of a JAR of the classes compiled from `source`, and of `resources` by name. */
+  private def libraryJar(source: String, classpath: String = TestConfiguration.basicClasspath, resources: Map[String, String] = Map.empty): Array[Byte] = withTempDir: dir =>
     val src = Files.write(dir.resolve("Lib.scala"), source.getBytes)
     val out = Files.createDirectory(dir.resolve("out"))
-    assertTrue(compile(List("-classpath", TestConfiguration.basicClasspath, "-d", out.toString, src.toString), null, null))
+    assertTrue(compile(List("-classpath", classpath, "-d", out.toString, src.toString), null, null))
     val bytes = new ByteArrayOutputStream
     val jar = new JarOutputStream(bytes)
     for file <- Files.walk(out).toScala(List) if Files.isRegularFile(file) do
       jar.putNextEntry(new JarEntry(out.relativize(file).iterator.asScala.mkString("/")))
       jar.write(Files.readAllBytes(file))
+    for (name, content) <- resources do
+      jar.putNextEntry(new JarEntry(name))
+      jar.write(content.getBytes)
     jar.close()
     bytes.toByteArray
+
+  @Test def loadsAPluginFromAJarInMemory(): Unit = withTempDir: out =>
+    val pluginSource =
+      """package memplugin
+        |import dotty.tools.dotc.core.Contexts.Context
+        |import dotty.tools.dotc.plugins.{PluginPhase, StandardPlugin}
+        |class InMemory extends StandardPlugin:
+        |  val name = "inmemory"
+        |  val description = "records that it was loaded"
+        |  override def initialize(options: List[String])(using Context): List[PluginPhase] =
+        |    System.setProperty("FileProviderTest.plugin", options.mkString(","))
+        |    Nil
+        |""".stripMargin
+    val plugin = new MemoryFile("/memory/plugin.jar",
+      libraryJar(pluginSource, TestConfiguration.withCompilerClasspath, Map("plugin.properties" -> "pluginClass=memplugin.InMemory\n")))
+    val use = new MemoryFile("/memory/Use.scala", "object Use".getBytes)
+    val args = List("-classpath", TestConfiguration.basicClasspath, "-d", out.toString, s"-Xplugin:${plugin.id}", "-P:inmemory:ran", use.id)
+    System.clearProperty("FileProviderTest.plugin")
+    try
+      for policy <- List(CachedClassLoaders.NoCaching, CachedClassLoaders.LastModified) do
+        assertTrue(policy, compile(s"-Ycache-plugin-class-loader:$policy" :: args, new MemoryFiles(plugin, use), new DefaultCacheManager(deferCloseMillis = 0)))
+        assertEquals(policy, "ran", System.clearProperty("FileProviderTest.plugin"))
+    finally System.clearProperty("FileProviderTest.plugin")
 
   @Test def compilesSourcesAgainstAJarThatAreBothInMemory(): Unit = withTempDir: out =>
     val lib = new MemoryFile("/memory/lib.jar", libraryJar("package lib\nobject Lib { def answer: Int = 42 }"))
