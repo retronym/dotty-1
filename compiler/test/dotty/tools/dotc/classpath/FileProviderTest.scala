@@ -74,3 +74,37 @@ class FileProviderTest:
 
   @Test def withoutAProviderTheSamePathsAreNotFound(): Unit = withTempDir: out =>
     assertFalse(compile(List("-classpath", TestConfiguration.basicClasspath, "-d", out.toString, "/memory/Use.scala"), null, null))
+
+  @Test def macroClassLoaderReadsAJarInMemory(): Unit =
+    val bytes = new ByteArrayOutputStream
+    val jar = new JarOutputStream(bytes)
+    jar.putNextEntry(new JarEntry("marker.txt"))
+    jar.write("in memory".getBytes)
+    jar.close()
+    val file = new MemoryFile("/memory/macros.jar", bytes.toByteArray)
+    val manager = new DefaultCacheManager(deferCloseMillis = -1)
+
+    def macroLoader(policy: String): (ClassLoader, ContextBase) =
+      val base = new ContextBase
+      val ctx = base.initialCtx.fresh.setFileProvider(new MemoryFiles(file)).setCacheManager(manager)
+      ctx.setSetting(ctx.settings.YcacheMacroClassLoader, policy)
+      ctx.setSetting(ctx.settings.classpath, file.id)
+      (dotty.tools.dotc.core.MacroClassLoader.fromContext(using dotty.tools.dotc.core.MacroClassLoader.init(ctx)), base)
+
+    val (unshared, compiler0) = macroLoader(CachedClassLoaders.NoCaching)
+    assertNotNull(unshared.getResource("marker.txt"))
+    compiler0.close()
+
+    for policy <- List(CachedClassLoaders.LastModified, CachedClassLoaders.Always) do
+      val (loader1, compiler1) = macroLoader(policy)
+      val (loader2, compiler2) = macroLoader(policy)
+      assertSame(policy, loader1.getParent, loader2.getParent)
+      assertNotNull(policy, loader1.getParent.getResource("marker.txt"))
+      compiler1.close(); compiler2.close()
+
+      file.revision += 1
+      val (loader3, compiler3) = macroLoader(policy)
+      if policy == CachedClassLoaders.Always then assertSame("reused whatever its version", loader1.getParent, loader3.getParent)
+      else assertNotSame("replaced when its version changes", loader1.getParent, loader3.getParent)
+      compiler3.close()
+    manager.close()
