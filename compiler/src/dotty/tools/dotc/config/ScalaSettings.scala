@@ -511,6 +511,8 @@ private sealed trait YSettings extends SettingGroup:
   val YlogClasspath: Setting[Boolean] = BooleanSetting(ForkSetting, "Ylog-classpath", "Output information about what classpath is being applied.")
   val YdisableFlatCpCaching: Setting[Boolean] = BooleanSetting(ForkSetting, "YdisableFlatCpCaching", "Do not cache flat classpath representation of classpath elements from jars across compiler instances.")
 
+  val YclasspathFileManager: Setting[String] = ChoiceSetting(ForkSetting, "Yclasspath-file-manager", "mode", "Look up classes through a javax.tools.JavaFileManager, as javac does, instead of the compiler's own handling of JARs and directories. With `classpath`, for the classpath and sourcepath. With `all`, also for the classes of the JDK, unless -release selects an older one.", classpath.JavaFileManagerClassPath.modes, classpath.JavaFileManagerClassPath.Off)
+
   val YcacheMacroClassLoader: Setting[String] = ChoiceSetting(ForkSetting, "Ycache-macro-class-loader", "policy", "Policy for sharing the class loader of the JARs that macros are loaded from across compiler instances. With `last-modified`, classes from those JARs do not see classes from classpath directories, and take precedence over them.", classpath.CachedClassLoaders.policies, classpath.CachedClassLoaders.NoCaching)
   val YcachePluginClassLoader: Setting[String] = ChoiceSetting(ForkSetting, "Ycache-plugin-class-loader", "policy", "Policy for sharing the class loaders of compiler plugins packaged as JARs across compiler instances.", classpath.CachedClassLoaders.policies, classpath.CachedClassLoaders.NoCaching)
 

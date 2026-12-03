@@ -23,6 +23,8 @@ public interface CacheManager {
   String CLASSPATH_JAR = "classpath-jar";
   /** The contents of a JAR on the source path. */
   String SOURCEPATH_JAR = "sourcepath-jar";
+  /** The contents of several consecutive class path entries, seen through a `javax.tools.JavaFileManager`. */
+  String CLASSPATH_FILE_MANAGER = "classpath-file-manager";
   /** A class loader for the JARs that macros are loaded from. */
   String MACRO_CLASS_LOADER = "macro-class-loader";
   /** A class loader for a compiler plugin. */

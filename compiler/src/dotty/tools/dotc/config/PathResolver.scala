@@ -4,7 +4,7 @@ package config
 
 import WrappedProperties.AccessControl
 import io.Directory
-import classpath.{ClassPath, ClassPathFactory}
+import classpath.{ClassPath, ClassPathFactory, JavaFileManagerClassPath}
 import PartialFunction.condOpt
 import core.Contexts.*
 import Settings.*
@@ -197,7 +197,8 @@ class PathResolver(precomputedSourcePackages: Option[LogicalPackage] = None)(usi
     // Assemble the elements!
     def basis: List[Iterable[ClassPath]] =
       val release = Option(ctx.settings.javaOutputVersion.value).filter(_.nonEmpty)
-      List(
+      if JavaFileManagerClassPath.mode != JavaFileManagerClassPath.Off then fileManagerBasis(release)
+      else List(
         ClassPath.jrt(release),                                                 // 1. The Java 9+ classpath (backed by the jrt:/ virtual system, if available)
         ClassPathFactory.classesInPath(javaBootClassPath, expandStar = false),  // 2. The Java bootstrap class path.
         ClassPathFactory.contentsOfDirsInPath(javaExtDirs),                     // 3. The Java extension class path.
@@ -207,6 +208,31 @@ class PathResolver(precomputedSourcePackages: Option[LogicalPackage] = None)(usi
         ClassPathFactory.classesInPath(userClassPath, expandStar = true),       // 7. The Scala application class path.
         ClassPathFactory.sourcesInPath(sourcePath, precomputedSourcePackages)   // 8. The Scala source path.
       )
+
+    /** The same elements as `basis`, in the same order, seen through a `javax.tools.JavaFileManager`. */
+    private def fileManagerBasis(release: Option[String]): List[Iterable[ClassPath]] =
+      val systemModules = JavaFileManagerClassPath.coversJdk(release)
+      val jdk = if systemModules then None else ClassPath.jrt(release)
+      val logicalSources = precomputedSourcePackages.isDefined && settings.YlogicalPackageLoading.value
+      ctx.javaFileManager match
+        case null =>
+          val classes =
+            ClassPathFactory.classContainersInPath(javaBootClassPath, expandStar = false)
+            ::: ClassPathFactory.classContainersOfDirsInPath(javaExtDirs)
+            ::: ClassPathFactory.classContainersInPath(javaUserClassPath, expandStar = true)
+            ::: ClassPathFactory.classContainersInPath(scalaBootClassPath, expandStar = false)
+            ::: ClassPathFactory.classContainersOfDirsInPath(scalaExtDirs)
+            ::: ClassPathFactory.classContainersInPath(userClassPath, expandStar = true)
+          val sources =
+            if logicalSources then Nil else ClassPathFactory.classContainersInPath(sourcePath, expandStar = false)
+          List(
+            jdk,
+            JavaFileManagerClassPath.create(classes.distinct, sources, systemModules),
+            if logicalSources then ClassPathFactory.sourcesInPath(sourcePath, precomputedSourcePackages) else Nil
+          )
+        case fileManager =>
+          // The tool has put the classpath and sourcepath into the file manager.
+          List(jdk, List(JavaFileManagerClassPath.supplied(fileManager, systemModules)))
 
     lazy val containers: List[ClassPath] = basis.flatten.distinct
 

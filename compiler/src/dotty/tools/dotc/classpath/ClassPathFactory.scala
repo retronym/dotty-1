@@ -48,6 +48,27 @@ object ClassPathFactory {
     }
     yield newClassPath(entry)
 
+  /** The directories and archives named by `path`, for a classpath that opens them itself. */
+  def classContainersInPath(path: String, expandStar: Boolean): List[java.nio.file.Path] =
+    for
+      entry <- ClassPath.expandPath(path, expandStar)
+      container = java.nio.file.Paths.get(entry)
+      if isClassContainer(container)
+    yield container
+
+  /** The directories and archives in the directories named by `path`, a la extdir. */
+  def classContainersOfDirsInPath(path: String): List[java.nio.file.Path] =
+    for
+      dir <- ClassPath.expandPath(path, expandStar = false).map(java.nio.file.Paths.get(_))
+      if java.nio.file.Files.isDirectory(dir)
+      container <- Directory(dir).list.map(_.jpath).toList
+      if isClassContainer(container)
+    yield container
+
+  private def isClassContainer(path: java.nio.file.Path): Boolean =
+    java.nio.file.Files.isDirectory(path)
+    || (java.nio.file.Files.isRegularFile(path) && Path.fileExtension(path.getFileName.toString).isJarOrZip)
+
   def classesInPath(path: String, expandStar: Boolean)(using Context): List[ClassPath] =
     val files: List[AbstractFile] =
       for

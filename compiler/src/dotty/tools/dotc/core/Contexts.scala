@@ -60,7 +60,9 @@ object Contexts {
 
   private val (cacheManagerLoc, store13) = store12.newLocation[CacheManager](util.DefaultCacheManager.global)
 
-  private val initialStore = store13
+  private val (javaFileManagerLoc, store14) = store13.newLocation[javax.tools.JavaFileManager | Null]()
+
+  private val initialStore = store14
 
   /** The current context */
   inline def ctx(using ctx: Context): Context = ctx
@@ -179,6 +181,9 @@ object Contexts {
 
     /** Decides the lifetime and sharing of classpath entries and class loaders that outlive one compiler instance. */
     def cacheManager: CacheManager = store(cacheManagerLoc)
+
+    /** The file manager to take the classpath from, if the tool that embeds the compiler supplies one. */
+    def javaFileManager: javax.tools.JavaFileManager | Null = store(javaFileManagerLoc)
 
     /** The Zinc callback implementation if we are run from Zinc, null otherwise */
     def incCallback: IncrementalCallback | Null = store(incCallbackLoc)
@@ -766,6 +771,7 @@ object Contexts {
 
     def setCompilerCallback(callback: CompilerCallback): this.type = updateStore(compilerCallbackLoc, callback)
     def setCacheManager(manager: CacheManager): this.type = updateStore(cacheManagerLoc, manager)
+    def setJavaFileManager(fileManager: javax.tools.JavaFileManager): this.type = updateStore(javaFileManagerLoc, fileManager)
     def setIncCallback(callback: IncrementalCallback): this.type = updateStore(incCallbackLoc, callback)
     def setProgressCallback(callback: ProgressCallback): this.type = updateStore(progressCallbackLoc, callback)
     def setPrinterFn(printer: Context => Printer): this.type = updateStore(printerFnLoc, printer)
