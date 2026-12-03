@@ -30,7 +30,7 @@ object ClassPathFactory {
       case _ =>
         for
           file <- ClassPath.expandPath(path, expandStar = false)
-          dir <- Option(AbstractFile.getDirectory(file, ctx.settings.javaOutputVersion.value))
+          dir <- Option(InputFiles.classContainer(file))
         yield newSourcePath(dir)
     }
 

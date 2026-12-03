@@ -72,6 +72,19 @@ class FileProviderTest:
     assertEquals(2, lib.opened)
     manager.close()
 
+  @Test def sourcepathJarInMemory(): Unit = withTempDir: out =>
+    val bytes = new ByteArrayOutputStream
+    val jar = new JarOutputStream(bytes)
+    jar.putNextEntry(new JarEntry("lib/Lib.scala"))
+    jar.write("package lib\nobject Lib { def answer: Int = 42 }".getBytes)
+    jar.close()
+    val sources = new MemoryFile("/memory/lib-sources.jar", bytes.toByteArray)
+    val use = new MemoryFile("/memory/Use.scala", "object Use { val x: Int = lib.Lib.answer }".getBytes)
+    val args = List("-classpath", TestConfiguration.basicClasspath, "-sourcepath", sources.id, "-d", out.toString, use.id)
+    assertTrue(compile(args, new MemoryFiles(sources, use), new DefaultCacheManager(deferCloseMillis = 0)))
+    assertEquals(1, sources.opened)
+    assertFalse("the reference is not resolved without the sourcepath", compile(args.patch(2, Nil, 2), new MemoryFiles(sources, use), new DefaultCacheManager(deferCloseMillis = 0)))
+
   @Test def withoutAProviderTheSamePathsAreNotFound(): Unit = withTempDir: out =>
     assertFalse(compile(List("-classpath", TestConfiguration.basicClasspath, "-d", out.toString, "/memory/Use.scala"), null, null))
 
