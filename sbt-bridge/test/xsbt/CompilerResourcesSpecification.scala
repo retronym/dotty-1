@@ -10,9 +10,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 import dotty.tools.io.Directory
-import dotty.tools.xsbt.CompilerBridge
 import xsbti.{TestCallback, TestCompileProgress, VirtualFile}
-import xsbti.compile.{CompilerResources, SingleOutput}
+import xsbti.compile.{CompilerInterface3, CompilerResources, SingleOutput}
 
 class CompilerResourcesSpecification:
 
@@ -44,9 +43,13 @@ class CompilerResourcesSpecification:
       def getOutputDirectory(): java.io.File = out.toFile
     val cp = (classpath.map(_.toString) :+ out.toString).mkString(java.io.File.pathSeparator)
     val reporter = new TestReporter
-    new CompilerBridge().run(
-      Array(new TestVirtualFile(src)), new TestDependencyChanges, Array("-classpath", cp, "-usejavacp", "-d", out.toString),
-      output, new TestCallback, reporter, new TestCompileProgress, new TestLogger, resources)
+    val bridge = java.util.ServiceLoader.load(classOf[CompilerInterface3], getClass.getClassLoader).iterator.next()
+    val sources = Array[VirtualFile](new TestVirtualFile(src))
+    val options = Array("-classpath", cp, "-usejavacp", "-d", out.toString)
+    if resources == null then
+      bridge.run(sources, new TestDependencyChanges, options, output, new TestCallback, reporter, new TestCompileProgress, new TestLogger)
+    else
+      bridge.run(sources, new TestDependencyChanges, options, output, new TestCallback, reporter, new TestCompileProgress, new TestLogger, resources)
     assertFalse(reporter.problems().mkString("\n"), reporter.hasErrors())
     out
 
