@@ -41,7 +41,7 @@ private[io] object ZipArchive {
 }
 import ZipArchive.*
 /** ''Note:  This library is considered experimental and should not be used unless you know what you are doing.'' */
-private[io] abstract class ZipArchive(override val jpath: JPath) extends AbstractFile with Equals {
+private[io] abstract class ZipArchive(override val jpath: JPath) extends AbstractFile with Equals with java.io.Closeable {
   self =>
 
   override def isDirectory: Boolean = true
@@ -121,23 +121,30 @@ private[io] final class FileZipArchive(jpath: JPath, release: String) extends Zi
     }
   }
 
-  // keeps a file handle open to ZipFile, which forbids file mutation
-  // on Windows, and leaks memory on all OS (typically by stopping
-  // classloaders from being garbage collected). But is slightly
-  // faster than LazyEntry.
+  // The ZipFile that every LeakyEntry reads through. It is reopened if an entry is read after `close()`,
+  // which happens when a symbol is completed after its compiler has been closed.
+  private var sharedZipFile: ZipFile | Null = null
+  private def zipFile(): ZipFile = synchronized:
+    var zf = sharedZipFile
+    if zf == null then
+      zf = openZipFile()
+      sharedZipFile = zf
+    zf
+
+  // Reads through the archive's shared ZipFile, which stays open until `close()`. An open ZipFile
+  // forbids mutation of the file on Windows. Slightly faster than LazyEntry.
   private class LeakyEntry(
-    zipFile: ZipFile,
     zipEntry: ZipEntry,
     parent: DirEntry
   ) extends Entry(zipEntry.getName, parent) {
     override def lastModified: Long = zipEntry.getTime
-    override def input: InputStream = zipFile.getInputStream(zipEntry)
+    override def input: InputStream = zipFile().getInputStream(zipEntry)
   }
 
   private lazy val (root: DirEntry, allDirs: collection.Map[String, DirEntry]) = {
     val root = new DirEntry("/", null)
     val dirs = mutable.Map[String, DirEntry]("/" -> root)
-    val zipFile = openZipFile()
+    val zipFile = if ZipArchive.closeZipFile then openZipFile() else this.zipFile()
     val entries = zipFile.entries()
 
     try {
@@ -160,7 +167,7 @@ private[io] final class FileZipArchive(jpath: JPath, release: String) extends Zi
                   dir
                 )
               else
-                new LeakyEntry(zipFile, zipEntryVersioned, dir)
+                new LeakyEntry(zipEntryVersioned, dir)
 
             dir.entries(f.name) = f
           }
@@ -168,7 +175,6 @@ private[io] final class FileZipArchive(jpath: JPath, release: String) extends Zi
       }
     } finally {
       if (ZipArchive.closeZipFile) zipFile.close()
-      else closeables ::= zipFile
     }
     (root, dirs)
   }
@@ -195,9 +201,9 @@ private[io] final class FileZipArchive(jpath: JPath, release: String) extends Zi
       false
   }
 
-  private var closeables: List[java.io.Closeable] = Nil
-  override def close(): Unit = {
-    closeables.foreach(_.close)
-    closeables = Nil
-  }
+  override def close(): Unit = synchronized:
+    val zf = sharedZipFile
+    if zf != null then
+      zf.close()
+      sharedZipFile = null
 }

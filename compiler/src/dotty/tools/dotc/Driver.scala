@@ -185,7 +185,8 @@ class Driver {
       compileCtx.setReporter(reporter)
     if (callback != null)
       compileCtx.setCompilerCallback(callback)
-    process(args, compileCtx)
+    try process(args, compileCtx)
+    finally compileCtx.base.close()
   }
 
   /** Entry point to the compiler with no optional arguments.

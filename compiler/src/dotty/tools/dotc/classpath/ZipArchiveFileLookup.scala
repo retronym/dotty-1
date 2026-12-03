@@ -4,7 +4,7 @@
 package dotty.tools.dotc.classpath
 
 
-import java.io.File
+import java.io.{Closeable, File}
 
 import dotty.tools.io.AbstractFile
 import FileUtils.*
@@ -14,7 +14,7 @@ import FileUtils.*
  * It provides common logic for classes handling class and source files.
  * It's aware of things like e.g. META-INF directory which is correctly skipped.
  */
-private trait ZipArchiveFileLookup[FileEntryType] extends ClassPath {
+private trait ZipArchiveFileLookup[FileEntryType] extends ClassPath, Closeable {
   protected val zipFile: File
   protected val release: String
 
@@ -48,6 +48,10 @@ private trait ZipArchiveFileLookup[FileEntryType] extends ClassPath {
 
   protected def createFileEntry(file: AbstractFile): FileEntryType
   protected def isRequiredFileType(file: AbstractFile): Boolean
+
+  override def close(): Unit = archive match
+    case archive: Closeable => archive.close()
+    case _ =>
 
   override def searchLocations: Iterable[AbstractFile] =
     Iterable(archive)

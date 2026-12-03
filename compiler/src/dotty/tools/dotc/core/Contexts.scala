@@ -959,6 +959,12 @@ object Contexts {
     /** The initial context */
     val initialCtx: Context = FreshContext.initial(this: @unchecked, settings)
 
+    /** The resources held by this compiler instance, such as its references to cached classpath entries. */
+    val closeableRegistry: util.CloseableRegistry = new util.CloseableRegistry
+
+    /** Releases the resources held by this compiler instance. To be called once it is no longer used. */
+    def close(): Unit = closeableRegistry.close()
+
     /** The platform, initialized by `initPlatform()`. */
     private var _platform: Platform | Null = null
 
