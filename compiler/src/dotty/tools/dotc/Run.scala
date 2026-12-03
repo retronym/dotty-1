@@ -625,7 +625,7 @@ extends ImplicitRunInfo, ConstraintRunInfo, cc.CaptureRunInfo {
       .setInlineTraitState(InlineTraitState())
     if ctx.settings.YexplicitNulls.value && !Feature.enabledBySetting(nme.unsafeNulls) then
       start = start.addMode(Mode.SafeNulls)
-    ctx.initialize()(using start) // re-initialize the base context with start
+    ctx.base.reinitialize()(using start) // re-initialize the base context with start
 
     // Cache unpickled quote templates for the whole run (keyed by the pickled TASTY
     // bytes, stable per quote-site), so a macro that expands many times unpickles
