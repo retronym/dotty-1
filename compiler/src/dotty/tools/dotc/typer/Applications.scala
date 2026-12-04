@@ -2048,7 +2048,7 @@ trait Applications extends Compatibility {
 
     unapplyFn.tpe.widen match {
       case mt: MethodType if mt.paramInfos.length == 1 =>
-        val unapplyArgType = mt.paramInfos.head
+        val unapplyArgType = mt.paramInfos.head.widenExpr
         unapp.println(i"unapp arg tpe = $unapplyArgType, pt = $selType")
         val ownType =
           if selType <:< unapplyArgType then
