@@ -1000,6 +1000,13 @@ object Contexts {
       // In non-interactive mode, always create a fresh platform to preserve original behavior.
       if _platform == null || !ctx.mode.is(Mode.Interactive) then
         _platform = newPlatform
+      reinitialize()
+    }
+
+    /** Initializes the `ContextBase` again with a context derived from the one it was last
+     *  initialized with. Keeps the platform, and with it the class path that it has built.
+     */
+    def reinitialize()(using Context): Unit = {
       platform.init()
       // See `Context.handleRecursive` for an explanation of these values
       recursiveOperations = Array.fill[RecursiveOperation](ctx.settings.XmaxFuel.value)(RecursiveOperation.blank())
