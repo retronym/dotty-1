@@ -515,7 +515,14 @@ object PatternMatcher {
                 acc
             }
             val mt @ MethodType(_) = extractor.tpe.widen: @unchecked
-            val unapp0 = extractor.appliedTo(ref(scrutinee).ensureConforms(mt.paramInfos.head))
+            val scrutArg = mt.paramInfos.head match
+              case defn.ByNameFunction(argType) => // `unapply(x: => T)`, already transformed by ElimByName
+                val meth = newAnonFun(ctx.owner, MethodType(Nil, argType), coord = tree.span)
+                Closure(meth, _ => ref(scrutinee).ensureConforms(argType), targetType = defn.ByNameFunction(argType))
+                  .withSpan(tree.span)
+              case formal =>
+                ref(scrutinee).ensureConforms(formal)
+            val unapp0 = extractor.appliedTo(scrutArg)
             val unapp = applyImplicits(unapp0, implicits, mt.resultType)
             unapplyPlan(unapp, args)
           }
