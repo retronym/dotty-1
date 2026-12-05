@@ -135,28 +135,38 @@ class ElimByName extends MiniPhase, InfoTransformer:
     case _ => tree
   }
 
+  /** Wrap `arg` in a by-name closure if `formal` is a by-name function type */
+  private def transformArg(arg: Tree, formal: Type)(using Context): Tree = formal match
+    case defn.ByNameFunction(formalResult) =>
+      def stripTyped(t: Tree): Tree = t match
+        case Typed(expr, _) => stripTyped(expr)
+        case _ => t
+      stripTyped(arg) match
+        case Apply(Select(qual, nme.apply), Nil)
+        if isByNameRef(qual) && (isPureExpr(qual) || qual.symbol.isAllOf(InlineParam)) =>
+          qual
+        case _ =>
+          if isByNameRef(arg) || arg.symbol.name.is(SuperArgName) then arg
+          else byNameClosure(arg, formalResult)
+    case _ =>
+      arg
+
   override def transformApply(tree: Apply)(using Context): Tree =
     trace(s"transforming ${tree.show} at phase ${ctx.phase}", show = true) {
-
-      def transformArg(arg: Tree, formal: Type): Tree = formal match
-        case defn.ByNameFunction(formalResult) =>
-          def stripTyped(t: Tree): Tree = t match
-            case Typed(expr, _) => stripTyped(expr)
-            case _ => t
-          stripTyped(arg) match
-            case Apply(Select(qual, nme.apply), Nil)
-            if isByNameRef(qual) && (isPureExpr(qual) || qual.symbol.isAllOf(InlineParam)) =>
-              qual
-            case _ =>
-              if isByNameRef(arg) || arg.symbol.name.is(SuperArgName) then arg
-              else byNameClosure(arg, formalResult)
-        case _ =>
-          arg
-
       val mt @ MethodType(_) = tree.fun.tpe.widen: @unchecked
       val args1 = tree.args.zipWithConserve(mt.paramInfos)(transformArg)
       cpy.Apply(tree)(tree.fun, args1)
     }
+
+  /** The implicit arguments of an extractor are applied later by PatternMatcher,
+   *  so they need the same treatment as arguments in `transformApply`.
+   */
+  override def transformUnApply(tree: UnApply)(using Context): Tree =
+    tree.fun.tpe.widen match
+      case mt: MethodType if tree.implicits.nonEmpty =>
+        val formals = mt.resultType.paramInfoss.flatten
+        cpy.UnApply(tree)(tree.fun, tree.implicits.zipWithConserve(formals)(transformArg), tree.patterns)
+      case _ => tree
 
   override def transformValDef(tree: ValDef)(using Context): Tree =
     atPhase(next) {
