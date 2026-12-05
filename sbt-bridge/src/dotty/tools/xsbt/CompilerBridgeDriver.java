@@ -117,10 +117,11 @@ public class CompilerBridgeDriver extends Driver {
       asVirtualFile(sourceFile, reporter, lookup)
     );
 
+    Contexts.Context baseCtx = initCtx();
     try {
       log.debug(this::infoOnCachedCompiler);
 
-      Contexts.Context initialCtx = initCtx()
+      Contexts.Context initialCtx = baseCtx
         .fresh()
         .setReporter(reporter)
         .setIncCallback(incCallback)
@@ -167,6 +168,7 @@ public class CompilerBridgeDriver extends Driver {
       }
     } finally {
       reporter.dropDelegate();
+      baseCtx.base().close();
     }
   }
 

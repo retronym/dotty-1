@@ -164,6 +164,8 @@ class ReplDriver(settings: Array[String],
    *  everything properly
    */
   protected def resetToInitial(settings: List[String] = Nil): Unit = {
+    // The compiler instance being replaced is the only one to know what it leased.
+    if rootCtx != null then rootCtx.base.close()
     rootCtx = initialCtx(settings)
     if (rootCtx.settings.outputDir.isDefault(using rootCtx))
       rootCtx = rootCtx.fresh

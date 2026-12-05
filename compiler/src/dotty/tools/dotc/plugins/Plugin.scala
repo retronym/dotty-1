@@ -89,11 +89,16 @@ object Plugin {
   /** Create a class loader with the specified locations plus
    *  the loader that loaded the Scala compiler.
    */
-  private def loaderFor(locations: Seq[Path]): ClassLoader = {
-    val compilerLoader = classOf[Plugin].getClassLoader
-
+  private def loaderFor(entries: Seq[AbstractFile])(using Context): ClassLoader = {
     // we assume plugins don't use multi-release JARs
-    new AbstractFileClassLoader(locations.map(PlainFile(_)), "", compilerLoader)
+    val release = ""
+    val policy = ctx.settings.YcachePluginClassLoader.value
+    if entries.forall(classpath.CachedClassLoaders.isStable(_, policy)) then
+      classpath.CachedClassLoaders.loader(interfaces.CacheManager.PLUGIN_CLASS_LOADER, entries, release, policy)
+    else
+      val loader = new AbstractFileClassLoader(entries, release, classOf[Plugin].getClassLoader)
+      ctx.base.closeableRegistry.register(loader)
+      loader
   }
 
   type AnyClass = Class[?]
@@ -121,7 +126,7 @@ object Plugin {
   def loadAllFrom(
     paths: List[List[Path]],
     dirs: List[Path],
-    ignoring: List[String]): List[Try[Plugin]] = {
+    ignoring: List[String])(using Context): List[Try[Plugin]] = {
 
     def fromFile(inputStream: InputStream, path: Path): String = {
       val props = new Properties
@@ -161,27 +166,40 @@ object Plugin {
     // scan plugin dirs for jars containing plugins, ignoring dirs with none and other jars
     val fromDirs: PDResults = dirs filter (_.isDirectory) flatMap { d =>
       scan(d.toDirectory) collect {
-        case (j, Success(pd)) => Success((pd, loaderFor(Seq(j))))
+        case (j, Success(pd)) => Success((pd, loaderFor(Seq(PlainFile(j)))))
       }
     }
+
+    def loadDescriptionFromMemory(jar: InMemoryArchive): Try[String] =
+      Try:
+        val descriptor = jar.lookupName(PluginFile, directory = false)
+        if descriptor == null then throw new PluginLoadException(jar.path, s"Missing $PluginFile in $jar")
+        else fromFile(descriptor.input, Path(jar.path))
 
     // scan jar paths for plugins, taking the first plugin you find.
     // a path element can be either a plugin.jar or an exploded dir.
-    def findDescriptor(ps: List[Path]) = {
-      def loop(qs: List[Path]): Try[String] = qs match {
+    def findDescriptor(ps: List[Path], entries: List[AbstractFile]) = {
+      def loop(qs: List[(Path, AbstractFile)]): Try[String] = qs match {
         case Nil       => Failure(new MissingPluginException(ps))
-        case p :: rest =>
-          if (p.isDirectory) loadDescriptionFromDir(p.toDirectory) `orElse` loop(rest)
-          else if (p.isFile) loadDescriptionFromJar(p.toFile) `orElse` loop(rest)
-          else loop(rest)
+        case (p, entry) :: rest =>
+          entry match
+            case jar: InMemoryArchive => loadDescriptionFromMemory(jar) `orElse` loop(rest)
+            case _ =>
+              if (p.isDirectory) loadDescriptionFromDir(p.toDirectory) `orElse` loop(rest)
+              else if (p.isFile) loadDescriptionFromJar(p.toFile) `orElse` loop(rest)
+              else loop(rest)
       }
-      loop(ps)
+      loop(ps.zip(entries))
     }
 
-    val fromPaths: PDResults = paths map (p => findDescriptor(p) match {
-      case Success(classname) => Success((classname, loaderFor(p)))
-      case Failure(e)  => Failure(e)
-    })
+    val fromPaths: PDResults = paths map { p =>
+      // What the build tool has for each path, which may be a JAR that it holds in memory.
+      val entries = p.map(location => classpath.InputFiles.classLoaderEntry(location.path))
+      findDescriptor(p, entries) match {
+        case Success(classname) => Success((classname, loaderFor(entries)))
+        case Failure(e)  => Failure(e)
+      }
+    }
 
     val seen = mutable.Set.empty[String]
     val enabled = (fromPaths ::: fromDirs) map(_.flatMap {

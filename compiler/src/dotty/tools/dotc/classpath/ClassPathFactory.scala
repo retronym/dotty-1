@@ -30,7 +30,7 @@ object ClassPathFactory {
       case _ =>
         for
           file <- ClassPath.expandPath(path, expandStar = false)
-          dir <- Option(AbstractFile.getDirectory(file, ctx.settings.javaOutputVersion.value))
+          dir <- Option(InputFiles.classContainer(file))
         yield newSourcePath(dir)
     }
 
@@ -52,7 +52,7 @@ object ClassPathFactory {
     val files: List[AbstractFile] =
       for
         file <- ClassPath.expandPath(path, expandStar)
-        dir <- Option(AbstractFile.getDirectory(file, ctx.settings.javaOutputVersion.value))
+        dir <- Option(InputFiles.classContainer(file))
       yield dir
     val expanded =
       if scala.util.Properties.propOrFalse("scala.expandjavacp") then

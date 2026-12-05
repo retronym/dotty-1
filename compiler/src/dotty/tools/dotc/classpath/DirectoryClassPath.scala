@@ -185,10 +185,11 @@ private final class JrtClassPath(fs: java.nio.file.FileSystem) extends ClassPath
 /**
   * Implementation `ClassPath` based on the \$JAVA_HOME/lib/ct.sym backing http://openjdk.java.net/jeps/247
   */
-private final class CtSymClassPath(ctSym: java.nio.file.Path, release: Int) extends ClassPath {
+private[classpath] final class CtSymClassPath(ctSym: java.nio.file.Path, release: Int) extends ClassPath, java.io.Closeable {
   import java.nio.file.Path, java.nio.file.*
 
   private val fileSystem: FileSystem = FileSystems.newFileSystem(ctSym, null: ClassLoader | Null)
+  def close(): Unit = fileSystem.close()
   private val root: Path = fileSystem.getRootDirectories.iterator.next
   private val roots = Files.newDirectoryStream(root).iterator.asScala.toList
 

@@ -7,6 +7,9 @@ import dotty.tools.io.{AbstractFile, Directory, File, FileExtension}
 import java.util.regex.PatternSyntaxException
 import java.nio.file.*
 import java.net.URI
+import dotty.tools.dotc.core.Contexts.*
+import dotty.tools.dotc.interfaces.CacheManager
+import dotty.tools.dotc.util.DiskFile
 
 import scala.collection.mutable
 import scala.util.Properties
@@ -43,7 +46,7 @@ object ClassPath {
     AggregateClassPath(classPaths)
 
   /** Attempts to create a classpath for the Java libraries of the given Java release. */
-  def jrt(release: Option[String]): Option[ClassPath] =
+  def jrt(release: Option[String])(using Context): Option[ClassPath] =
     // Longer term we'd like an official API for this in the JDK
     // Discussion: http://mail.openjdk.java.net/pipermail/compiler-dev/2018-March/thread.html#11738
     release match
@@ -51,7 +54,12 @@ object ClassPath {
         try
           val ctSym = Paths.get(Properties.javaHome).resolve("lib").resolve("ct.sym")
           if (Files.notExists(ctSym)) None
-          else Some(new CtSymClassPath(ctSym, v.toInt))
+          else
+            // Leased, so that the file system opened on `ct.sym` is shared between compilers and closed after the last one.
+            val lease = ctx.cacheManager.acquire[CtSymClassPath](
+              CacheManager.CT_SYM_CLASSPATH, ReleaseKey(v), java.util.List.of(new DiskFile(ctSym)), () => new CtSymClassPath(ctSym, v.toInt))
+            ctx.base.closeableRegistry.register(lease)
+            Some(lease.value)
         catch case _: Exception => None
       case _ =>
         try Some(new JrtClassPath(FileSystems.getFileSystem(URI.create("jrt:/"))))

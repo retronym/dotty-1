@@ -74,6 +74,9 @@ class InteractiveDriver(
   private var myCtx: Context = myInitCtx
   def currentCtx: Context = myCtx
 
+  /** Releases what this driver's compiler holds, such as its class path entries. To be called once the driver is no longer used. */
+  def close(): Unit = myInitCtx.base.close()
+
   private val compiler: Compiler = new InteractiveCompiler
 
   private val myOpenedFiles = new mutable.LinkedHashMap[URI, SourceFile].withDefaultValue(NoSource)
